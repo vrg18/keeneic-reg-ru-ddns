@@ -2,6 +2,7 @@
 PATH=/opt/bin:/opt/sbin:/bin:/sbin:/usr/bin:/usr/sbin
 
 ENV=/opt/etc/reg-ru-ddns.env
+# shellcheck source=/opt/etc/reg-ru-ddns.env
 [ -r "$ENV" ] && . "$ENV" || { echo "[ddns] Нет файла $ENV"; exit 1; }
 
 : "${USERNAME:?Нужен USERNAME}"
@@ -52,15 +53,26 @@ if [ "$RESULT" = "error" ]; then
   exit 1
 fi
 
-echo "$SUBDOMAINS" | tr ',' '\n' | while read -r value; do
-#  echo "SUBDOMAIN: \"$value\""
-  DATA=$(printf '%s,"subdomain":"%s","ipaddr":"%s",%s' "$DOMAINS" "$value" "$PUBLIC_IP" "$AUTH")
+echo "$SUBDOMAINS" | tr ',' '\n' | while read -r subdomain; do
+#  echo "SUBDOMAIN: \"subdomain\""
+  DATA=$(printf '%s,"subdomain":"%s","ipaddr":"%s",%s' "$DOMAINS" "$subdomain" "$PUBLIC_IP" "$AUTH")
   RESP=$(curl -s -X POST -H 'Content-Type: application/x-www-form-urlencoded' -d "$DATA" 'https://api.reg.ru/api/regru2/zone/add_alias')
   RESULT="$(echo "$RESP" | jq -r '.result')"
   if [ "$RESULT" = "error" ]; then
     ERROR_TEXT=$(echo "$RESP" | jq -r '.error_text')
-    curl -s -X POST "$TG_API" -d "$TG_DATA Попытка ZONE/ADD_ALIAS $value - API error: $ERROR_TEXT" >/dev/null
-#    echo "$LOG_TAG Попытка ZONE/ADD_ALIAS $value - API error: $ERROR_TEXT"
+    curl -s -X POST "$TG_API" -d "$TG_DATA Попытка ZONE/ADD_ALIAS $subdomain - API error: $ERROR_TEXT" >/dev/null
+#    echo "$LOG_TAG Попытка ZONE/ADD_ALIAS $subdomain - API error: $ERROR_TEXT"
+    exit 1
+  fi
+done
+
+echo "$A_SUBDOMAINS" | tr ';' '\n' | while IFS=',' read -r subdomain ipaddr; do
+  DATA=$(printf '%s,"subdomain":"%s","ipaddr":"%s",%s' "$DOMAINS" "$subdomain" "$ipaddr" "$AUTH")
+  RESP=$(curl -s -X POST -H 'Content-Type: application/x-www-form-urlencoded' -d "$DATA" 'https://api.reg.ru/api/regru2/zone/add_alias')
+  RESULT="$(echo "$RESP" | jq -r '.result')"
+  if [ "$RESULT" = "error" ]; then
+    ERROR_TEXT=$(echo "$RESP" | jq -r '.error_text')
+    curl -s -X POST "$TG_API" -d "$TG_DATA Попытка ZONE/ADD_ALIAS $subdomain:$ipaddr - API error: $ERROR_TEXT" >/dev/null
     exit 1
   fi
 done
